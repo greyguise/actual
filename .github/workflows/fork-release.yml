@@ -60,10 +60,12 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache: 'false'
-          download-translations: 'false'
 
       - name: Build server bundle (client + sync-server)
-        run: yarn build:server
+        # locale/ is git-ignored; the setup action clones it. Skip re-cloning here.
+        run: |
+          yarn build:browser --skip-translations
+          yarn workspace @actual-app/sync-server build
 
       - name: Build & push image
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
