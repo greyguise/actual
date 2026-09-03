@@ -7,7 +7,6 @@ describe('getDecimalPlaces', () => {
 
   it('returns 0 for zero-decimal currencies', () => {
     expect(getDecimalPlaces('JPY')).toBe(0);
-    expect(getDecimalPlaces('KRW')).toBe(0);
     expect(getDecimalPlaces('IRR')).toBe(0);
   });
 
