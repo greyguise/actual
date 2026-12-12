@@ -61,11 +61,51 @@ jobs:
         with:
           cache: 'false'
 
+      # ── GATE 1: the KRW patch must still be present in the SOURCE ──────────
+      # The fork carries exactly one load-bearing production change: KRW
+      # decimalPlaces 0 -> 2 (see FORK.md). Without this gate a rebase that
+      # resolves that hunk in upstream's favour is INVISIBLE: the upstream
+      # currencies suite passes identically at 0 or at 2, so CI stays green
+      # while 100x-inflated won amounts ship. The guard test was mutation-tested
+      # before this gate was added — it was confirmed to fail with KRW at 0.
+      # Targeted rather than the full monorepo suite, deliberately: a slow
+      # release gate is a gate that gets bypassed. The full suite runs on PRs.
+      - name: Gate 1 - KRW patch assertions (core)
+        run: yarn workspace @actual-app/core test:node
+
       - name: Build server bundle (client + sync-server)
         # locale/ is git-ignored; the setup action clones it. Skip re-cloning here.
         run: |
           yarn build:browser --skip-translations
           yarn workspace @actual-app/sync-server build
+
+      # ── GATE 2: the patch must survive into the BUILT ARTIFACT ─────────────
+      # Gate 1 guards the source; this guards the build. Either alone can still
+      # publish a wrong image: the source can be patched while a stale or
+      # differently-configured build emits decimalPlaces:0. The historic
+      # build-krw.sh check greps for the STRING "South Korean Won", which passes
+      # even when the value is wrong. This asserts the VALUE, and it runs before
+      # docker/build-push-action, so a bad artifact is never pushed.
+      - name: Gate 2 - KRW decimalPlaces is 2 in the built client bundle
+        run: |
+          set -euo pipefail
+          BUNDLE=$(ls packages/desktop-client/build/kcab/kcab.worker.*.js 2>/dev/null | head -1)
+          if [ -z "$BUNDLE" ]; then
+            BUNDLE=$(grep -rl "South Korean Won" packages/desktop-client/build/static/js 2>/dev/null | grep -v '\.map$' | head -1)
+          fi
+          if [ -z "$BUNDLE" ]; then
+            echo "FAIL: could not locate a built bundle containing the currency table."
+            exit 1
+          fi
+          echo "Checking: $BUNDLE"
+          if grep -qF 'KRW`,name:`South Korean Won`,symbol:`₩`,decimalPlaces:2' "$BUNDLE"; then
+            echo "OK: KRW decimalPlaces:2 present in the built bundle."
+          else
+            echo "FAIL: KRW is not declared with decimalPlaces:2 in the built bundle."
+            echo "The source may be patched while the artifact is not, or the patch was lost."
+            grep -oE 'KRW.{0,90}' "$BUNDLE" | head -3 || true
+            exit 1
+          fi
 
       - name: Build & push image
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
